@@ -220,8 +220,16 @@ test('SessionIndexer: realtime listener indexes @session and @file references', 
     seq: 10,
     data: { id: 'm1', role: 'user', source: { kind: 'session-reference', references: [{ sessionId: 'session-to' }] }, content: [] },
   })
-  await sleep(20)
-  assert.equal(workspace.state.references['session-from'][0].targetId, 'session-to')
+  // The listener returns before applyClassified finishes its asynchronous work.
+  async function waitForReference(kind) {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const ref = workspace.state.references['session-from']?.find((entry) => entry.targetKind === kind)
+      if (ref) return ref
+      await sleep(10)
+    }
+    assert.fail(`Timed out waiting for the ${kind} reference`)
+  }
+  assert.equal((await waitForReference('session')).targetId, 'session-to')
 
   listener(session, {
     type: 'user/message',
@@ -233,8 +241,7 @@ test('SessionIndexer: realtime listener indexes @session and @file references', 
       content: [{ type: 'text', text: `请参考 @${knowledge.relPath} 继续` }],
     },
   })
-  await sleep(20)
-  const knowledgeRef = workspace.state.references['session-from'].find((entry) => entry.targetKind === 'knowledge')
+  const knowledgeRef = await waitForReference('knowledge')
   assert.equal(knowledgeRef.targetId, knowledge.id)
   assert.equal(workspace.state.revision > 0, true)
 
